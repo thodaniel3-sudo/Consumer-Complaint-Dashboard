@@ -1,0 +1,162 @@
+/* ==========================================================================
+   AnalystLab Africa — Week 4 Data Analytics Track
+   Consumer Complaint Monitoring and Response Dashboard — DAX Measures
+   --------------------------------------------------------------------------
+   Fact table:  Complaints
+   Date table:  DimDate  (relationship on DimDate[Date] -> Complaints[date_submitted])
+   All measures are validated against: documentation/kpi_validation_results.json
+   ========================================================================== */
+
+
+/* --------------------------------------------------------------------------
+   1. TOTAL COMPLAINTS
+   Validator key: total_complaints = 62516
+   -------------------------------------------------------------------------- */
+Total Complaints = COUNTROWS ( Complaints )
+
+
+/* --------------------------------------------------------------------------
+   2. ANNUAL COMPLAINT VOLUME
+   (Use with DimDate[Year] on the axis, OR Complaints[year] if not using dim table)
+   Validator key: annual_volume
+   -------------------------------------------------------------------------- */
+Annual Complaints =
+CALCULATE ( [Total Complaints], VALUES ( DimDate[Year] ) )
+
+
+/* --------------------------------------------------------------------------
+   3. MONTHLY COMPLAINT VOLUME
+   Validator key: monthly_volume
+   -------------------------------------------------------------------------- */
+Monthly Complaints =
+CALCULATE ( [Total Complaints], VALUES ( DimDate[MonthYear] ) )
+
+
+/* --------------------------------------------------------------------------
+   4. COMPLAINTS BY PRODUCT
+   (Implicit via slicer/visual; explicit measure for matrix use)
+   Validator key: by_product
+   -------------------------------------------------------------------------- */
+Complaints by Product =
+CALCULATE ( [Total Complaints], ALLEXCEPT ( Complaints, Complaints[product] ) )
+
+
+/* --------------------------------------------------------------------------
+   5. PRODUCT % CONTRIBUTION
+   Validator key: by_product_pct
+   -------------------------------------------------------------------------- */
+Product % of Total =
+DIVIDE (
+    [Total Complaints],
+    CALCULATE ( [Total Complaints], ALL ( Complaints[product] ) )
+)
+
+
+/* --------------------------------------------------------------------------
+   6. COMPLAINTS BY ISSUE
+   Validator key: by_issue_top
+   -------------------------------------------------------------------------- */
+Complaints by Issue =
+CALCULATE ( [Total Complaints], ALLEXCEPT ( Complaints, Complaints[issue] ) )
+
+
+/* --------------------------------------------------------------------------
+   7. COMPANY RESPONSE CATEGORY DISTRIBUTION
+   Validator key: by_response
+   -------------------------------------------------------------------------- */
+Complaints by Response =
+CALCULATE ( [Total Complaints], ALLEXCEPT ( Complaints, Complaints[company_response] ) )
+
+
+/* --------------------------------------------------------------------------
+   8. PUBLIC RESPONSE DISTRIBUTION
+   Validator key: by_public_response
+   -------------------------------------------------------------------------- */
+Complaints by Public Response =
+CALCULATE ( [Total Complaints],
+    ALLEXCEPT ( Complaints, Complaints[company_public_response] ) )
+
+
+/* --------------------------------------------------------------------------
+   9. TIMELY RESPONSE — CRITICAL: denominator = Yes + No only
+   Validator keys: timely_yes = 58619, timely_no = 2403,
+                   timely_blank_excluded = 1494,
+                   timely_pct_valid_denominator = 96.06
+   -------------------------------------------------------------------------- */
+Timely Yes Count =
+CALCULATE ( [Total Complaints], Complaints[timely_response] = "Yes" )
+
+Timely No Count =
+CALCULATE ( [Total Complaints], Complaints[timely_response] = "No" )
+
+Timely Excluded (Blank/In progress) =
+CALCULATE ( [Total Complaints], ISBLANK ( Complaints[timely_response] ) )
+
+Timely Response % (Valid Denominator) =
+VAR Yes_ = [Timely Yes Count]
+VAR No_  = [Timely No Count]
+RETURN DIVIDE ( Yes_, Yes_ + No_ )     -- blank excluded
+
+
+/* --------------------------------------------------------------------------
+   10. IN-PROGRESS COMPLAINTS
+   Validator key: in_progress_count = 1494
+   -------------------------------------------------------------------------- */
+In Progress Complaints =
+CALCULATE ( [Total Complaints], Complaints[company_response] = "In progress" )
+
+
+/* --------------------------------------------------------------------------
+   11. FORWARDING INTERVAL (CFPB referral time, NOT resolution time)
+   Validator keys: forward_days_mean = 1.22, forward_days_median = 0.00,
+                   forward_days_max = 275, forward_days_p95 = 5.00
+   -------------------------------------------------------------------------- */
+Avg Forwarding Days =
+AVERAGE ( Complaints[forward_days] )
+
+Median Forwarding Days =
+MEDIAN ( Complaints[forward_days] )
+
+Max Forwarding Days =
+MAX ( Complaints[forward_days] )
+
+P95 Forwarding Days =
+PERCENTILE.INC ( Complaints[forward_days], 0.95 )
+
+
+/* --------------------------------------------------------------------------
+   12. YEAR-OVER-YEAR CHANGE
+   Validator key: yoy_change
+   -------------------------------------------------------------------------- */
+Complaints Previous Year =
+CALCULATE ( [Total Complaints], SAMEPERIODLASTYEAR ( DimDate[Date] ) )
+
+YoY Change % =
+VAR Curr = [Total Complaints]
+VAR Prev = [Complaints Previous Year]
+RETURN DIVIDE ( Curr - Prev, Prev )
+
+
+/* --------------------------------------------------------------------------
+   13. PARTIAL-PERIOD FLAG
+   Used as a visual filter or a data label to annotate 2017 and 2023 trend points.
+   -------------------------------------------------------------------------- */
+Partial Period Complaints =
+CALCULATE ( [Total Complaints], Complaints[is_partial_period] = TRUE )
+
+
+/* --------------------------------------------------------------------------
+   14. DASHBOARD HELPER MEASURES
+   -------------------------------------------------------------------------- */
+Latest Month Label =
+"Data through: " & FORMAT ( MAX ( Complaints[date_submitted] ), "DD MMM YYYY" )
+
+Reporting Period Label =
+"1 May 2017 – 28 Aug 2023"
+
+Timely Denominator Note =
+"Timely % excludes " & FORMAT ( [Timely Excluded (Blank/In progress)], "#,0" ) &
+" in-progress records from the denominator."
+
+Forwarding Interval Note =
+"CFPB referral time (Date received − Date submitted). Not company resolution time."
